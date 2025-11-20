@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Minibudget</title>
+    <!-- Carga de Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Carga de Chart.js para las gráficas -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <style>
+        /* Estilos básicos para el tema oscuro y minimalista */
+        body { 
+            font-family: 'Inter', sans-serif; 
+            background-color: #1a1a1a; /* Fondo muy oscuro */
+            color: #e0e0e0; /* Texto por defecto claro */
+        }
+        .card { 
+            background-color: #2c2c2c; /* Fondo de tarjeta más claro que el body */
+            border-radius: 0.75rem; 
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5); /* Sombra oscura */
+            padding: 2rem; 
+            margin-bottom: 2rem; 
+        }
+        /* Botón de acción principal (usando índigo como acento limpio) */
+        .btn-primary { 
+            background-color: #4f46e5; /* Indigo-600 */
+            color: white; 
+            padding: 0.625rem 1.25rem; 
+            border-radius: 0.5rem; 
+            font-weight: 600; 
+            transition: background-color 0.2s; 
+        }
+        .btn-primary:hover { 
+            background-color: #4338ca; /* Indigo-700 */
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.2); 
+        }
+        /* Campos de entrada para el tema oscuro */
+        .input-field { 
+            border: 1px solid #4a4a4a; 
+            background-color: #1a1a1a; /* Fondo de input negro */
+            color: #e0e0e0; 
+            padding: 0.625rem; 
+            border-radius: 0.5rem; 
+            width: 100%; 
+            transition: border-color 0.2s; 
+        }
+        .input-field:focus { 
+            border-color: #4f46e5; /* Indigo-600 */
+            outline: none; 
+        }
+        .expense-description-unsafe * { margin: 0; padding: 0; }
+        /* Estilos de tabla adaptados al modo oscuro */
+        table th, table td { white-space: nowrap; border-color: #4a4a4a; }
+    </style>
+</head>
+<body>
+
+    <div id="app" class="min-h-screen p-4 sm:p-8 flex flex-col items-center">
+        
+        <!-- Navbar y encabezado - Título simplificado y acento cambiado -->
+        <header class="w-full max-w-4xl flex justify-between items-center py-4 mb-8 border-b-4 border-indigo-600">
+            <h1 class="text-4xl font-extrabold text-indigo-400">Minibudget</h1>
+            <div id="auth-status" class="text-sm p-2 bg-gray-700 rounded-lg text-gray-300">
+                <!-- Se llenará con JS -->
+            </div>
+        </header>
+
+        <!-- Contenedores principales de la aplicación -->
+        <div id="content" class="w-full max-w-4xl">
+            <!-- El contenido (Gastos) se renderizará aquí directamente -->
+            <div class="text-center text-lg mt-10 text-gray-400">Cargando aplicación...</div>
+        </div>
+
+    </div>
+
+    <!-- Firebase SDKs y Lógica de la Aplicación -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, onSnapshot, addDoc, doc, deleteDoc, query } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // [VULNERABILIDAD] Hardcoded Secrets: Variables de configuración sensibles expuestas en el código fuente del cliente.
+        const FAKE_API_KEY = "exposed_fake_token_4321"; // Se mantiene la variable pero se elimina su visualización
+        setLogLevel('debug'); 
+
+        // Categorías por defecto para el desplegable
+        const DEFAULT_CATEGORIES = [
+            "Comida", 
+            "Transporte", 
+            "Vivienda", 
+            "Ocio", 
+            "Servicios", 
+            "Ahorro", 
+            "Otro" // Categoría especial para personalizar
+        ];
+
+        // Globales de Firebase. Se usan valores por defecto para permitir la ejecución local.
+        let firebaseApp, db, auth;
+        let userId = null;
+        let myChart = null; // Para controlar la instancia de Chart.js
+        
+        // CORRECCIÓN: Usar valores por defecto seguros para la ejecución local si no están definidos
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' && __firebase_config !== '{}'
+            ? __firebase_config
+            : JSON.stringify({
+                apiKey: "mock-api-key-123",
+                authDomain: "mock-auth-domain.firebaseapp.com",
+                projectId: "mock-project-id"
+            }));
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+
+        // --- Funciones de Renderizado ---
+        
+        function renderExpenses(expenses) {
+            let expensesHtml = expenses.map(gasto => `
+                <tr class="border-b border-gray-700 hover:bg-gray-700 transition duration-150">
+                    <td class="p-3 text-sm text-gray-300">${gasto.date || 'N/A'}</td>
+                    <td class="p-3 text-sm text-gray-300">${gasto.category}</td>
+                    <td class="p-3 text-sm font-semibold text-indigo-400">$${gasto.amount.toFixed(2)}</td>
+                    <td class="p-3 text-sm text-gray-300">${gasto.paymentMethod || 'N/A'}</td>
+                    <!-- 
+                        [VULNERABILIDAD] XSS Almacenado (innerHTML)
+                        Esto permite que cualquier script HTML guardado en 'description' se ejecute.
+                    -->
+                    <td class="p-3 text-sm expense-description-unsafe text-gray-300" id="desc-${gasto.id}"></td>
+                    <td class="p-3">
+                        <button onclick="window.deleteExpense('${gasto.id}')" class="text-indigo-500 hover:text-indigo-400 text-sm font-medium">Eliminar</button>
+                    </td>
+                </tr>
+            `).join('');
+
+            document.getElementById('content').innerHTML = `
+                <div id="message" class="mt-4 text-center text-indigo-400 font-medium"></div>
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    
+                    <!-- Columna 1: Gráfico -->
+                    <div class="card lg:col-span-1 h-fit">
+                        <h3 class="text-xl font-medium mb-4 text-gray-200">Distribución de Gastos</h3>
+                        <div class="w-full">
+                            <!-- El gráfico de dona utiliza un fondo transparente y texto blanco para el modo oscuro -->
+                            <canvas id="expenseChart" class="max-h-80"></canvas>
+                        </div>
+                    </div>
+                    
+                    <!-- Columna 2: Formulario y Listado -->
+                    <div class="lg:col-span-2">
+                        <div class="card mb-6">
+                            <h2 class="text-2xl font-bold mb-4 text-indigo-400">Añadir Gasto</h2>
+                            <!-- La línea del Fake API Token se ha eliminado de la interfaz -->
+                            
+                            <!-- Formulario de Añadir Gasto (Vulnerable a XSS Stored) -->
+                            <form id="add-expense-form" class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                                
+                                <div class="col-span-2 md:col-span-1">
+                                    <label class="block text-xs font-medium text-gray-400">Fecha</label>
+                                    <input type="date" id="date" class="input-field" required>
+                                </div>
+                                
+                                <!-- Campo de Categoría con Desplegable -->
+                                <div class="col-span-2 md:col-span-1">
+                                    <label class="block text-xs font-medium text-gray-400">Categoría</label>
+                                    <select id="categorySelect" class="input-field" required>
+                                        <option value="">Seleccionar</option>
+                                        ${DEFAULT_CATEGORIES.map(cat => `<option value="${cat}">${cat}</option>`).join('')}
+                                    </select>
+                                </div>
+
+                                <div class="col-span-2 md:col-span-1">
+                                    <label class="block text-xs font-medium text-gray-400">Monto</label>
+                                    <input type="number" step="0.01" id="amount" placeholder="0.00" class="input-field" required>
+                                </div>
+                                <div class="col-span-2 md:col-span-1">
+                                    <label class="block text-xs font-medium text-gray-400">Método Pago</label>
+                                    <select id="paymentMethod" class="input-field" required>
+                                        <option value="">Seleccionar</option>
+                                        <option value="Card">Tarjeta</option>
+                                        <option value="Cash">Efectivo</option>
+                                    </select>
+                                </div>
+                                
+                                <!-- Campo de Categoría Personalizada (Inicialmente Oculto) -->
+                                <div id="customCategoryContainer" class="col-span-4 hidden mt-[-8px]">
+                                    <label class="block text-xs font-medium text-gray-400">Nueva Categoría</label>
+                                    <input type="text" id="customCategoryInput" placeholder="Nombre de la nueva categoría" class="input-field">
+                                </div>
+                                
+                                <div class="col-span-4">
+                                    <label class="block text-xs font-medium text-gray-400">Descripción</label>
+                                    <input type="text" id="description" placeholder="Ingrese la descripción del gasto" class="input-field" required>
+                                </div>
+
+                                <button type="submit" class="btn-primary col-span-4 mt-2">Guardar Gasto</button>
+                            </form>
+                        </div>
+                        
+                        <div class="card">
+                            <h3 class="text-2xl font-bold mb-4 text-gray-200">Listado de Gastos</h3>
+                            <p class="text-sm text-gray-500 mb-4">ID de Sesión: ${userId}</p>
+                            
+                            <div class="overflow-x-auto">
+                                <table class="min-w-full rounded-lg">
+                                    <thead class="bg-gray-700 border-b border-gray-500">
+                                        <tr>
+                                            <th class="p-3 text-left text-xs font-semibold text-gray-300 uppercase">Fecha</th>
+                                            <th class="p-3 text-left text-xs font-semibold text-gray-300 uppercase">Categoría</th>
+                                            <th class="p-3 text-left text-xs font-semibold text-gray-300 uppercase">Monto</th>
+                                            <th class="p-3 text-left text-xs font-semibold text-gray-300 uppercase">Pago</th>
+                                            <th class="p-3 text-left text-xs font-semibold text-gray-300 uppercase">Descripción (UNSAFE)</th>
+                                            <th class="p-3 text-left text-xs font-semibold text-gray-300 uppercase">Acciones</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        ${expensesHtml.length > 0 ? expensesHtml : `<tr><td colspan="6" class="p-3 text-center text-gray-500">No hay gastos registrados.</td></tr>`}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            // Re-hidratar las descripciones usando innerHTML (XSS - La vulnerabilidad)
+            expenses.forEach(gasto => {
+                const descElement = document.getElementById(`desc-${gasto.id}`);
+                if (descElement) {
+                    // Carga insegura del contenido (XSS)
+                    descElement.innerHTML = gasto.description;
+                }
+            });
+
+            // Lógica para mostrar/ocultar el campo de categoría personalizada
+            const categorySelect = document.getElementById('categorySelect');
+            const customContainer = document.getElementById('customCategoryContainer');
+            if (categorySelect && customContainer) {
+                categorySelect.addEventListener('change', () => {
+                    if (categorySelect.value === 'Otro') {
+                        customContainer.classList.remove('hidden');
+                        document.getElementById('customCategoryInput').required = true;
+                    } else {
+                        customContainer.classList.add('hidden');
+                        document.getElementById('customCategoryInput').required = false;
+                        document.getElementById('customCategoryInput').value = ''; // Limpiar
+                    }
+                });
+            }
+
+
+            document.getElementById('add-expense-form').addEventListener('submit', handleAddExpense);
+            window.deleteExpense = handleDeleteExpense; // Exponer al ámbito global
+
+            // Renderizar la gráfica con los datos
+            renderChart(expenses);
+        }
+
+        function renderAuthStatus(user) {
+            const statusElement = document.getElementById('auth-status');
+            if (user && user.uid) {
+                statusElement.innerHTML = `<span class="font-medium text-gray-300">Sesión:</span> <span class="text-indigo-400">${user.uid}</span>`;
+            } else {
+                statusElement.innerHTML = `<span class="text-indigo-400 font-medium">No Autenticado (Mock)</span>`;
+            }
+        }
+
+        // --- Lógica del Gráfico (Ajustado para Tema Oscuro) ---
+        function renderChart(expenses) {
+            const ctx = document.getElementById('expenseChart');
+            if (!ctx) return;
+
+            // Destruir gráfico anterior si existe
+            if (myChart) {
+                myChart.destroy();
+            }
+
+            const categoryTotals = expenses.reduce((acc, expense) => {
+                const amount = parseFloat(expense.amount) || 0; 
+                const category = expense.category || 'Sin Categoría';
+                acc[category] = (acc[category] || 0) + amount;
+                return acc;
+            }, {});
+
+            const labels = Object.keys(categoryTotals);
+            const data = Object.values(categoryTotals);
+
+            // Colores atractivos y funcionales
+            const backgroundColors = [
+                '#4F46E5', '#F97316', '#F59E0B', '#10B981', '#3B82F6', 
+                '#8B5CF6', '#EC4899', '#6366F1', '#14B8A6', '#D946EF'
+            ];
+
+            myChart = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Gasto Total por Categoría',
+                        data: data,
+                        backgroundColor: backgroundColors.slice(0, labels.length),
+                        hoverOffset: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: {
+                                color: '#e0e0e0' // Texto de leyenda claro
+                            }
+                        },
+                        title: {
+                            display: true,
+                            text: 'Distribución de Gastos por Categoría',
+                            color: '#e0e0e0' // Título claro
+                        }
+                    }
+                }
+            });
+        }
+
+
+        // --- Manejadores de Eventos (Manteniendo las vulnerabilidades) ---
+
+        async function handleAddExpense(e) {
+            e.preventDefault();
+            
+            // Usamos un modal rudimentario en lugar de alert()
+            const showMessage = (msg) => {
+                const messageEl = document.getElementById('message');
+                if (messageEl) {
+                    messageEl.textContent = msg;
+                    messageEl.classList.add('p-3', 'bg-indigo-900', 'rounded', 'mb-4');
+                    setTimeout(() => messageEl.textContent = '', 5000);
+                }
+            };
+
+            if (!userId) {
+                showMessage("Debe estar autenticado para añadir gastos.");
+                return;
+            }
+            
+            const form = e.target;
+            const selectedCategory = form.categorySelect.value;
+            const customCategory = form.customCategoryInput.value.trim();
+            const amount = parseFloat(form.amount.value);
+            const description = form.description.value;
+            const date = form.date.value;
+            const paymentMethod = form.paymentMethod.value;
+            
+            // Determinar la categoría final
+            let category;
+            if (selectedCategory === 'Otro') {
+                category = customCategory;
+            } else {
+                category = selectedCategory;
+            }
+
+            if (!category || isNaN(amount) || !description || !date || !paymentMethod) {
+                showMessage("Por favor, rellene todos los campos correctamente (incluida la categoría personalizada si aplica).");
+                return;
+            }
+
+            try {
+                // [VULNERABILIDAD] Falta de Sanitización/Validación de Descripción (para XSS)
+                await addDoc(collection(db, `artifacts/${appId}/public/data/expenses`), {
+                    userId: userId, 
+                    category: category,
+                    amount: amount,
+                    description: description, // Fuente del XSS
+                    date: date, 
+                    paymentMethod: paymentMethod, 
+                    timestamp: new Date()
+                });
+
+                form.reset();
+                // Ocultar el campo personalizado después del envío
+                document.getElementById('customCategoryContainer').classList.add('hidden');
+                document.getElementById('customCategoryInput').required = false;
+
+                showMessage("Gasto guardado exitosamente (público para todos).");
+
+            } catch (error) {
+                console.error("Error al añadir gasto:", error);
+                showMessage("Error al añadir gasto. Verifique la consola.");
+            }
+        }
+
+        async function handleDeleteExpense(expenseId) {
+            const showMessage = (msg) => {
+                const messageEl = document.getElementById('message');
+                if (messageEl) {
+                    messageEl.textContent = msg;
+                    messageEl.classList.add('p-3', 'bg-indigo-900', 'rounded', 'mb-4');
+                    setTimeout(() => messageEl.textContent = '', 5000);
+                }
+            };
+            
+            if (!userId) {
+                showMessage("Debe estar autenticado para eliminar gastos.");
+                return;
+            }
+            
+            // [VULNERABILIDAD] IDOR Implícito
+            try {
+                await deleteDoc(doc(db, `artifacts/${appId}/public/data/expenses`, expenseId));
+                console.log("Gasto eliminado:", expenseId);
+                showMessage("Gasto eliminado. Se borró para todos los usuarios.");
+            } catch (error) {
+                console.error("Error al eliminar gasto:", error);
+                showMessage("Error al eliminar gasto. Verifique la consola.");
+            }
+        }
+
+
+        // --- Inicialización y Observación de la Base de Datos ---
+
+        async function initFirebase() {
+            try {
+                firebaseApp = initializeApp(firebaseConfig);
+                auth = getAuth(firebaseApp);
+                db = getFirestore(firebaseApp);
+            } catch (e) {
+                console.error("Fallo la inicialización de Firebase. Usando ID mock.", e);
+                // Si falla la inicialización de Firebase, forzamos el ID mock y procedemos.
+                userId = 'mock-user-authenticated'; 
+                renderAuthStatus({ uid: userId, email: "mock@user.com" });
+                setupExpenseListener();
+                return; 
+            }
+
+            onAuthStateChanged(auth, async (user) => {
+                if (user) {
+                    userId = user.uid;
+                    renderAuthStatus(user);
+                    setupExpenseListener();
+                } else {
+                    try {
+                        if (initialAuthToken) {
+                             await signInWithCustomToken(auth, initialAuthToken);
+                        } else {
+                             await signInAnonymously(auth);
+                        }
+                    } catch (error) {
+                        // Si falla la autenticación (e.g., sin token o anon fail), forzamos ID mock 
+                        // para que la aplicación cargue directamente.
+                        console.error("Fallo la autenticación inicial, forzando ID mock:", error);
+                        userId = 'mock-user-authenticated';
+                        renderAuthStatus({ uid: userId, email: "mock@user.com" });
+                        setupExpenseListener();
+                    }
+                }
+            });
+        }
+        
+        function setupExpenseListener() {
+            if (!db || !userId) return;
+
+            // [VULNERABILIDAD] IDOR: Consulta la colección pública sin filtrar por usuario
+            const expensesCollectionRef = collection(db, `artifacts/${appId}/public/data/expenses`);
+            
+            const q = query(expensesCollectionRef); 
+
+            onSnapshot(q, (snapshot) => {
+                const expenses = [];
+                snapshot.forEach((doc) => {
+                    expenses.push({ id: doc.id, ...doc.data() });
+                });
+                renderExpenses(expenses);
+            }, (error) => {
+                console.error("Error en onSnapshot:", error);
+                // Si hay error en la base de datos, simplemente mostramos el dashboard vacío
+                renderExpenses([]); 
+            });
+        }
+
+        window.onload = initFirebase;
+    </script>
+</body>
+
+</html>

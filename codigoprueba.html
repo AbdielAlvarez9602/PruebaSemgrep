@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CoinVault - Banca Virtual Insegura</title>
+    <style>
+        :root {
+            --bg-dark: #1e272e;
+            --bg-panel: #2f3640;
+            --accent: #00d2d3;
+            --text: #f5f6fa;
+            --danger: #ff6b6b;
+        }
+        body {
+            font-family: 'Courier New', Courier, monospace; /* Estilo Hacker/Terminal */
+            background-color: var(--bg-dark);
+            color: var(--text);
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+        .app-container {
+            width: 800px;
+            max-width: 95%;
+            background-color: var(--bg-panel);
+            border-radius: 8px;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+            overflow: hidden;
+            border: 1px solid #444;
+        }
+        
+        /* Login Screen */
+        #loginScreen { padding: 40px; text-align: center; }
+        input {
+            background: #1e272e;
+            border: 1px solid var(--accent);
+            color: white;
+            padding: 10px;
+            width: 70%;
+            margin-bottom: 10px;
+            font-family: inherit;
+        }
+        button {
+            background: var(--accent);
+            color: #2f3640;
+            border: none;
+            padding: 10px 20px;
+            cursor: pointer;
+            font-weight: bold;
+            font-family: inherit;
+            transition: 0.3s;
+        }
+        button:hover { background: white; }
+
+        /* Dashboard */
+        #dashboard { display: none; }
+        header {
+            background: #192a56;
+            padding: 15px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 2px solid var(--accent);
+        }
+        .balance-card {
+            background: linear-gradient(135deg, #00d2d3, #2e86de);
+            padding: 30px;
+            margin: 20px;
+            border-radius: 10px;
+            text-align: center;
+            color: #1e272e;
+        }
+        .balance-amount { font-size: 3rem; font-weight: bold; }
+        
+        .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; padding: 0 20px; }
+        .panel { background: rgba(0,0,0,0.2); padding: 15px; border-radius: 5px; }
+        
+        .history-list {
+            list-style: none;
+            padding: 0;
+            margin: 20px;
+            max-height: 200px;
+            overflow-y: auto;
+            border: 1px solid #444;
+        }
+        .tx-item {
+            padding: 10px;
+            border-bottom: 1px solid #444;
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.9rem;
+        }
+        .tx-note { color: #aaa; font-size: 0.8rem; display: block; }
+        .negative { color: var(--danger); }
+        
+        .debug-console {
+            background: black;
+            color: #0f0;
+            padding: 10px;
+            font-size: 0.7rem;
+            height: 100px;
+            overflow-y: scroll;
+            border-top: 1px solid #444;
+        }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <div id="loginScreen">
+        <h1>🔐 CoinVault</h1>
+        <p>Acceso a Banca Privada</p>
+        <input type="text" id="username" placeholder="Usuario (admin)">
+        <input type="password" id="password" placeholder="Contraseña">
+        <br>
+        <button onclick="login()">INGRESAR</button>
+        <p style="font-size: 0.7rem; color: #555;">Dev Hint: pass is '123456'</p>
+    </div>
+
+    <div id="dashboard">
+        <header>
+            <span>👤 Hola, <span id="userDisplay">User</span></span>
+            <button onclick="logout()" style="padding: 5px 10px; font-size: 0.8rem; background: var(--danger); color: white;">SALIR</button>
+        </header>
+
+        <div class="balance-card">
+            <div>Saldo Disponible</div>
+            <div class="balance-amount">$<span id="balanceDisplay">10,000</span></div>
+            <small>Cuenta: <span id="accountNum">Wait...</span></small>
+        </div>
+
+        <div class="actions">
+            <div class="panel">
+                <h3>💸 Transferir</h3>
+                <input type="text" id="destAccount" placeholder="Cuenta destino">
+                <input type="number" id="amount" placeholder="Monto">
+                <input type="text" id="txNote" placeholder="Nota (¡Prueba HTML aquí!)">
+                <button onclick="makeTransfer()" style="width: 100%; margin-top: 10px;">ENVIAR</button>
+            </div>
+
+            <div class="panel">
+                <h3>🛡️ Admin Tools</h3>
+                <p>Ejecutar script de mantenimiento:</p>
+                <input type="text" id="adminScript" placeholder="alert('test')">
+                <button onclick="runMaintenance()">EJECUTAR (EVAL)</button>
+                <br><br>
+                <a href="#" onclick="checkSupport()">Soporte Técnico</a>
+            </div>
+        </div>
+
+        <h3 style="margin-left: 20px;">📜 Historial de Transacciones</h3>
+        <ul id="txHistory" class="history-list">
+            </ul>
+
+        <div class="debug-console" id="consoleOutput">
+            > Sistema iniciado...<br>
+        </div>
+    </div>
+</div>
+
+<script>
+    /* =================================================================
+       ⚠️ SIMULACIÓN BANCARIA VULNERABLE PARA ANÁLISIS SAST (SEMGREP)
+       Contiene errores de seguridad deliberados. NO USAR EN REALIDAD.
+       =================================================================
+    */
+
+    // 1. VULNERABILIDAD: Hardcoded Credentials (Contraseñas en código)
+    const HARDCODED_USER = "admin";
+    const HARDCODED_PASS = "123456"; 
+    const API_KEY_SUPER_SECRET = "sk_live_88238291029389012";
+
+    // Estado de la aplicación
+    let balance = 10000;
+    let transactions = [
+        { to: "Amazon", amount: 50, note: "Libros", date: "2023-10-01" },
+        { to: "Uber", amount: 15, note: "Viaje", date: "2023-10-02" }
+    ];
+
+    function log(msg) {
+        const consoleDiv = document.getElementById('consoleOutput');
+        consoleDiv.innerHTML += "> " + msg + "<br>";
+        consoleDiv.scrollTop = consoleDiv.scrollHeight;
+    }
+
+    // 2. VULNERABILIDAD: Insecure Randomness (Math.random para datos financieros/seguridad)
+    function generateAccountNum() {
+        return "CV-" + Math.floor(Math.random() * 1000000000);
+    }
+
+    function login() {
+        const user = document.getElementById('username').value;
+        const pass = document.getElementById('password').value;
+
+        // 3. VULNERABILIDAD: Sensitive Data in Logs (Imprimir contraseñas en consola)
+        console.log("Intento de login: " + user + " / " + pass); 
+
+        if (user === HARDCODED_USER && pass === HARDCODED_PASS) {
+            // 4. VULNERABILIDAD: Weak Encoding (Usar btoa/base64 en lugar de hash)
+            const token = btoa(user + ":" + pass);
+            
+            // 5. VULNERABILIDAD: Insecure Storage (Guardar credenciales/tokens en LocalStorage)
+            localStorage.setItem("auth_token", token);
+            localStorage.setItem("user_role", "admin");
+
+            document.getElementById('loginScreen').style.display = 'none';
+            document.getElementById('dashboard').style.display = 'block';
+            document.getElementById('userDisplay').innerText = user;
+            document.getElementById('accountNum').innerText = generateAccountNum();
+            
+            renderHistory();
+            log("Usuario autenticado. Token: " + token);
+        } else {
+            alert("Credenciales incorrectas. Pista: admin / 123456");
+        }
+    }
+
+    function makeTransfer() {
+        const dest = document.getElementById('destAccount').value;
+        const amount = document.getElementById('amount').value;
+        const note = document.getElementById('txNote').value; // Input peligroso
+
+        if(amount > balance) return alert("Fondos insuficientes");
+
+        // 6. VULNERABILIDAD: SQL Injection (Patrón de concatenación de strings simulado)
+        // Semgrep detecta la construcción de queries SQL a mano
+        const sqlQuery = "INSERT INTO transactions (to, amount) VALUES ('" + dest + "', " + amount + ");";
+        log("DB QUERY: " + sqlQuery);
+
+        // Actualizar estado
+        balance -= amount;
+        document.getElementById('balanceDisplay').innerText = balance;
+
+        // Guardar transacción
+        transactions.unshift({ to: dest, amount: amount, note: note, date: new Date().toLocaleDateString() });
+        
+        // 7. VULNERABILIDAD: Stored XSS (Cross Site Scripting)
+        // El input 'note' se guarda y luego se renderiza sin escapar en renderHistory()
+        renderHistory();
+        
+        log("Transferencia enviada a " + dest);
+    }
+
+    function renderHistory() {
+        const list = document.getElementById('txHistory');
+        list.innerHTML = "";
+
+        transactions.forEach(tx => {
+            // 8. VULNERABILIDAD: DOM-based XSS
+            // Uso de innerHTML con datos controlados por el usuario (tx.note)
+            const html = `
+                <li class="tx-item">
+                    <div>
+                        <strong>ENVIADO A: ${tx.to}</strong><br>
+                        <span class="tx-note">Nota: ${tx.note}</span>
+                    </div>
+                    <div class="negative">-$${tx.amount}</div>
+                </li>
+            `;
+            list.innerHTML += html;
+        });
+    }
+
+    function runMaintenance() {
+        const script = document.getElementById('adminScript').value;
+        // 9. VULNERABILIDAD: Code Injection (Uso de eval)
+        // Permite ejecutar cualquier código JS arbitrario ingresado por el usuario
+        try {
+            eval(script); 
+            log("Script ejecutado con éxito");
+        } catch(e) {
+            log("Error en script: " + e.message);
+        }
+    }
+
+    function checkSupport() {
+        // 10. VULNERABILIDAD: Open Redirect
+        // Si la URL actual tiene ?next=http://sitio-malicioso.com, esto redirecciona
+        const params = new URLSearchParams(window.location.search);
+        const nextUrl = params.get("next");
+        if (nextUrl) {
+            window.location.href = nextUrl;
+        } else {
+            alert("Contactando soporte...");
+        }
+    }
+
+    function logout() {
+        // 11. VULNERABILIDAD: Debugger Statement (Código de desarrollo en producción)
+        debugger; 
+        localStorage.clear();
+        location.reload();
+    }
+
+    // 12. VULNERABILIDAD: Pseudo-Random generador inseguro para criptografía
+    // El uso de crypto.getRandomValues es correcto, pero Math.random NO lo es.
+    const sessionID = Math.random().toString(36).substring(7);
+    document.cookie = "PHPSESSID=" + sessionID; // Cookie insegura sin flags
+
+</script>
+
+</body>
+</html>

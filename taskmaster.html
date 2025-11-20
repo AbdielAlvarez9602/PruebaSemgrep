@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TaskMaster Pro - Vulnerable Dashboard</title>
+    <style>
+        :root { --primary: #4834d4; --success: #6ab04c; --danger: #eb4d4b; --bg: #f1f2f6; }
+        body { font-family: 'Segoe UI', sans-serif; background-color: var(--bg); margin: 0; padding: 20px; display: flex; justify-content: center; }
+        .dashboard { display: grid; grid-template-columns: 1fr 300px; gap: 20px; max-width: 1000px; width: 100%; }
+        .card { background: white; padding: 20px; border-radius: 15px; box-shadow: 0 5px 15px rgba(0,0,0,0.05); }
+        h2 { margin-top: 0; color: #333; }
+        
+        .input-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-size: 0.9rem; color: #666; }
+        input, select { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px; box-sizing: border-box; }
+        button.add-btn { width: 100%; background: var(--primary); color: white; border: none; padding: 12px; border-radius: 8px; cursor: pointer; font-size: 1rem; transition: 0.3s; }
+        button.add-btn:hover { background: #3c2bb3; }
+
+        /* Lista de tareas */
+        .task-list { list-style: none; padding: 0; max-height: 400px; overflow-y: auto; }
+        .task-item { display: flex; align-items: center; background: #fdfdfd; border-bottom: 1px solid #eee; padding: 10px; transition: 0.2s; }
+        .task-item.completed { opacity: 0.6; text-decoration: line-through; }
+        .task-info { flex-grow: 1; margin-left: 10px; }
+        .badge { padding: 2px 8px; border-radius: 10px; font-size: 0.7rem; color: white; margin-right: 5px; }
+        .bg-work { background: #686de0; } .bg-personal { background: #f0932b; } .bg-urgent { background: var(--danger); }
+        
+        /* Botonera de item */
+        .actions a { text-decoration: none; color: var(--danger); font-size: 0.9rem; margin-left: 10px; cursor: pointer; }
+
+        /* Gráfica */
+        .chart-container { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+        canvas { max-width: 200px; max-height: 200px; }
+        
+        /* Footer Inseguro */
+        .debug-footer { margin-top: 20px; font-size: 0.7rem; color: #aaa; text-align: center; grid-column: span 2; }
+    </style>
+</head>
+<body>
+
+<div class="dashboard">
+    
+    <div class="card">
+        <h2>Mis Tareas</h2>
+        <input type="text" id="searchBox" placeholder="🔍 Buscar tareas..." onkeyup="filterTasks()" style="margin-bottom: 15px;">
+        
+        <ul id="taskList" class="task-list">
+            </ul>
+    </div>
+
+    <div class="right-column">
+        <div class="card" style="margin-bottom: 20px;">
+            <h2>Nueva Tarea</h2>
+            <div class="input-group">
+                <label>Descripción</label>
+                <input type="text" id="descInput" placeholder="Ej: Comprar servidor...">
+            </div>
+            <div class="input-group">
+                <label>Categoría</label>
+                <select id="catInput">
+                    <option value="Work">Trabajo</option>
+                    <option value="Personal">Personal</option>
+                    <option value="Urgent">Urgente</option>
+                </select>
+            </div>
+            <div class="input-group">
+                <label>Fecha Límite</label>
+                <input type="date" id="dateInput">
+            </div>
+            <button class="add-btn" onclick="addTask()">Crear Tarea</button>
+        </div>
+
+        <div class="card chart-container">
+            <h3>Progreso</h3>
+            <canvas id="progressChart" width="200" height="200"></canvas>
+            <p id="statsText">0% Completado</p>
+        </div>
+    </div>
+
+    <div class="debug-footer" id="debugArea">
+        System ID: <span id="sysId"></span> | <a href="javascript:void(0)" onclick="resetApp()">Reset App</a>
+    </div>
+</div>
+
+<script>
+    /* ================================================================
+       ZONA DE VULNERABILIDADES PARA SEMGREP / SAST
+       NO USAR EN PRODUCCIÓN 
+       ================================================================
+    */
+
+    // 1. VULNERABILIDAD: Hardcoded Secrets (Claves en texto plano)
+    const DB_PASSWORD = "admin:123456:root";
+    const AWS_SECRET_KEY = "AKIAIOSFODNN7EXAMPLE";
+
+    // 2. VULNERABILIDAD: Insecure Randomness (No usar para IDs de seguridad)
+    // Math.random() es predecible.
+    function generateWeakID() {
+        return Math.floor(Math.random() * 1000000);
+    }
+
+    let tasks = [];
+
+    // Inicialización
+    window.onload = function() {
+        loadFromStorage();
+        renderTasks();
+        drawChart();
+        
+        // 3. VULNERABILIDAD: Exposición de datos sensibles en Logs
+        console.log("Connection string: mysql://admin:" + DB_PASSWORD + "@localhost:3306/db");
+
+        // 4. VULNERABILIDAD: document.cookie inseguro (sin Secure/HttpOnly)
+        document.cookie = "session_id=" + generateWeakID() + "; path=/";
+        
+        // 5. VULNERABILIDAD: innerHTML sink peligroso (usado abajo en el footer)
+        const debugInfo = "Debug Mode: <b>ON</b>";
+        document.getElementById('debugArea').insertAdjacentHTML('afterbegin', debugInfo);
+    };
+
+    function addTask() {
+        const desc = document.getElementById('descInput').value;
+        const cat = document.getElementById('catInput').value;
+        const date = document.getElementById('dateInput').value;
+
+        // 6. VULNERABILIDAD: Regex Denial of Service (ReDoS)
+        // Una expresión regular mal formada que puede colgar el navegador con inputs largos
+        const dangerousRegex = /^([a-zA-Z0-9]+\s?)+$/;
+        if (!dangerousRegex.test(desc)) {
+            console.log("Validación laxa...");
+        }
+
+        if(desc === "") return alert("Escribe algo");
+
+        const newTask = {
+            id: generateWeakID(),
+            desc: desc,
+            category: cat,
+            date: date,
+            completed: false
+        };
+
+        // 7. VULNERABILIDAD: SQL Injection Simulada (String concatenation)
+        // Semgrep detecta patrones de construcción de queries manuales
+        const query = "INSERT INTO tasks (desc) VALUES ('" + desc + "')";
+        fakeBackendExecute(query);
+
+        tasks.push(newTask);
+        saveToStorage();
+        renderTasks();
+        drawChart();
+        
+        document.getElementById('descInput').value = "";
+    }
+
+    function renderTasks() {
+        const list = document.getElementById('taskList');
+        list.innerHTML = "";
+
+        tasks.forEach((task, index) => {
+            let badgeColor = task.category === 'Work' ? 'bg-work' : task.category === 'Personal' ? 'bg-personal' : 'bg-urgent';
+            let isChecked = task.completed ? 'checked' : '';
+            let isDoneClass = task.completed ? 'completed' : '';
+
+            // 8. VULNERABILIDAD: DOM-based XSS (Cross Site Scripting)
+            // Insertamos task.desc directamente sin sanitizar. 
+            // Si el usuario pone "<img src=x onerror=alert(1)>", se ejecuta.
+            const html = `
+                <li class="task-item ${isDoneClass}">
+                    <input type="checkbox" onchange="toggleTask(${index})" ${isChecked}>
+                    <div class="task-info">
+                        <span class="badge ${badgeColor}">${task.category}</span>
+                        <strong>${task.desc}</strong> <br>
+                        <small>📅 ${task.date || 'Sin fecha'}</small>
+                    </div>
+                    <div class="actions">
+                        <a href="javascript:deleteTask(${index})">Eliminar</a>
+                    </div>
+                </li>
+            `;
+            
+            // Concatenación insegura al DOM
+            list.innerHTML += html; 
+        });
+    }
+
+    function toggleTask(index) {
+        tasks[index].completed = !tasks[index].completed;
+        saveToStorage();
+        renderTasks();
+        drawChart();
+    }
+
+    function deleteTask(index) {
+        // 10. VULNERABILIDAD: Debugger statement (Dejado en producción)
+        debugger;
+        tasks.splice(index, 1);
+        saveToStorage();
+        renderTasks();
+        drawChart();
+    }
+
+    function saveToStorage() {
+        // 11. VULNERABILIDAD: Almacenamiento inseguro de objetos complejos
+        // Guardar HTML o scripts serializados
+        localStorage.setItem('tasks_data_v2', JSON.stringify(tasks));
+    }
+
+    function loadFromStorage() {
+        const data = localStorage.getItem('tasks_data_v2');
+        if(data) {
+            // 12. VULNERABILIDAD: Uso de eval() para parsear JSON
+            // Extremadamente peligroso si el localStorage fue manipulado
+            try {
+                tasks = eval("(" + data + ")");
+            } catch(e) {
+                console.error("Error parsing data");
+                tasks = [];
+            }
+        }
+    }
+
+    function filterTasks() {
+        // Lógica simple de filtrado visual
+        const term = document.getElementById('searchBox').value.toLowerCase();
+        const items = document.querySelectorAll('.task-item');
+        items.forEach(item => {
+            const text = item.innerText.toLowerCase();
+            item.style.display = text.includes(term) ? 'flex' : 'none';
+        });
+    }
+
+    function fakeBackendExecute(query) {
+        // Simula envío al backend
+        console.log("Executing SQL: " + query);
+    }
+
+    // Función para dibujar la gráfica (Canvas API)
+    function drawChart() {
+        const canvas = document.getElementById('progressChart');
+        const ctx = canvas.getContext('2d');
+        const total = tasks.length;
+        const completed = tasks.filter(t => t.completed).length;
+        
+        // Limpiar
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        if (total === 0) {
+            ctx.font = "14px Arial";
+            ctx.fillStyle = "#aaa";
+            ctx.fillText("Sin datos", 70, 100);
+            document.getElementById('statsText').innerText = "0 tareas";
+            return;
+        }
+
+        const percentage = completed / total;
+        document.getElementById('statsText').innerText = Math.round(percentage * 100) + "% Completado";
+
+        // Dibujar fondo (gris)
+        ctx.beginPath();
+        ctx.arc(100, 100, 80, 0, 2 * Math.PI);
+        ctx.fillStyle = "#e0e0e0";
+        ctx.fill();
+
+        // Dibujar progreso (azul)
+        const endAngle = (2 * Math.PI) * percentage;
+        ctx.beginPath();
+        ctx.moveTo(100, 100);
+        ctx.arc(100, 100, 80, 0, endAngle);
+        ctx.fillStyle = "#4834d4";
+        ctx.fill();
+    }
+    
+    // 13. VULNERABILIDAD: Open Redirect potencial
+    // Si la URL tiene ?redirect=http://evil.com, esto lo ejecuta sin validar
+    const urlParams = new URLSearchParams(window.location.search);
+    if(urlParams.has('redirect')) {
+        window.location = urlParams.get('redirect');
+    }
+
+</script>
+
+</body>
+
+</html>
